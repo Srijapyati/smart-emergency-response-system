@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { MAX_CONTACTS, addContact, removeContact, subscribeContacts } from '../services/incidents';
+import { disableAutomaticSimSms, enableAutomaticSimSms, getSimSmsState } from '../services/simSms';
 import { shared } from '../theme';
 
 export default function ContactsScreen() {
@@ -8,6 +9,8 @@ export default function ContactsScreen() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
+  const [simSmsEnabled, setSimSmsEnabled] = useState(false);
+  const [simSmsBusy, setSimSmsBusy] = useState(false);
 
   useEffect(
     () =>
@@ -17,6 +20,29 @@ export default function ContactsScreen() {
       }),
     []
   );
+
+  useEffect(() => {
+    getSimSmsState().then((state) => setSimSmsEnabled(state.enabled)).catch(() => setSimSmsEnabled(false));
+  }, []);
+
+  async function onToggleSimSms() {
+    setError('');
+    setSimSmsBusy(true);
+    try {
+      if (simSmsEnabled) {
+        await disableAutomaticSimSms();
+        setSimSmsEnabled(false);
+      } else {
+        const result = await enableAutomaticSimSms();
+        setSimSmsEnabled(result.enabled);
+        if (result.error) setError(result.error);
+      }
+    } catch (e) {
+      setError('Could not update Android SMS permission: ' + e.message);
+    } finally {
+      setSimSmsBusy(false);
+    }
+  }
 
   async function onAdd() {
     setError('');
@@ -55,8 +81,19 @@ export default function ContactsScreen() {
       <View style={shared.card}>
         <Text style={shared.title}>Emergency contacts</Text>
         <Text style={shared.muted}>
-          Up to three contacts can receive an SMS when you send an SOS or miss a Safe Walk check-in. Messages are sent by Twilio when configured; otherwise the incident is marked mock.
+          Up to three contacts can receive an SMS when you send an SOS or miss a Safe Walk check-in. The signed-in Android app sends from this phone's SIM after you enable automatic SMS. The phone must be online; a submitted SMS is not proof of carrier delivery.
         </Text>
+        {Platform.OS === 'android' ? (
+          <View style={{ gap: 8, marginTop: 12, marginBottom: 8 }}>
+            <Text style={shared.heading}>Automatic SMS from this Android phone</Text>
+            <Text style={shared.muted}>{simSmsEnabled ? 'Enabled. SOS messages will use this phone SIM when it receives the task.' : 'Enable this phone to send SOS messages automatically from its SIM.'}</Text>
+            <Pressable style={simSmsEnabled ? shared.buttonOutline : shared.button} onPress={onToggleSimSms} disabled={simSmsBusy} accessibilityRole="button">
+              <Text style={simSmsEnabled ? shared.buttonOutlineText : shared.buttonText}>{simSmsBusy ? 'Please wait…' : simSmsEnabled ? 'Disable automatic SIM SMS' : 'Enable automatic SMS from this phone'}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Text style={[shared.muted, { marginTop: 12 }]}>Install and sign in to the Android app, then enable SIM SMS in Contacts to send automatically.</Text>
+        )}
         <TextInput
           style={shared.input}
           placeholder="Name"

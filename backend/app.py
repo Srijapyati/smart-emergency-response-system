@@ -274,6 +274,56 @@ def valid_location(value):
         return False
 
 
+def send_expo_data_push(tokens, data):
+    usable = [
+        token for token in tokens
+        if isinstance(token, str) and token.startswith(("ExponentPushToken[", "ExpoPushToken["))
+    ]
+    if not usable:
+        return False
+    try:
+        import requests
+
+        payload = [
+            {"to": token, "data": data, "priority": "high", "ttl": 600}
+            for token in usable
+        ]
+        response = requests.post(
+            "https://exp.host/--/api/v2/push/send",
+            json=payload,
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            timeout=8,
+        )
+        response.raise_for_status()
+        tickets = response.json().get("data", [])
+        if isinstance(tickets, dict):
+            tickets = [tickets]
+        return bool(tickets) and all(
+            isinstance(ticket, dict) and ticket.get("status") == "ok"
+            for ticket in tickets
+        )
+    except Exception as error:
+        logger.warning("SIM SMS task push failed: %s", error)
+        return False
+
+
+def queue_sim_sms(db, owner_id, incident_id):
+    contacts = list(db.collection("contacts").where("userId", "==", owner_id).stream())[:3] if owner_id else []
+    if not contacts:
+        return {"mode": "none", "count": 0, "error": ""}
+    profile = db.collection("users").document(owner_id).get() if owner_id else None
+    push_token = profile.to_dict().get("pushToken") if profile and profile.exists else None
+    if not isinstance(push_token, str) or not push_token.startswith(("ExponentPushToken[", "ExpoPushToken[")):
+        return {
+            "mode": "not_configured",
+            "count": 0,
+            "error": "Install and sign in to the Android app, then enable SIM SMS in Contacts.",
+        }
+    if not send_expo_data_push([push_token], {"task": "SIM_SMS_DISPATCH", "incidentId": incident_id}):
+        return {"mode": "failed", "count": 0, "error": "Could not queue the Android phone task."}
+    return {"mode": "queued", "count": 0, "error": ""}
+
+
 def send_expo_push(tokens, title, body, data=None, silent=False):
     usable = [
         token for token in tokens
@@ -723,30 +773,13 @@ def process_expired_safe_walks(db):
         incident_data = require_incident(ref)
         if not walk.get("expiryNotifiedAt"):
             mode = "none"
-            sid = os.environ.get("TWILIO_SID", "").strip()
-            token = os.environ.get("TWILIO_TOKEN", "").strip()
-            sender = os.environ.get("TWILIO_FROM", "").strip()
-            tracking_base = os.environ.get("PUBLIC_TRACKING_BASE_URL", "").rstrip("/")
-            contacts = list(db.collection("contacts").where("userId", "==", owner_id).stream())[:3] if owner_id else []
-            mode = "mock" if contacts else "none"
-            if sid and token and sender and tracking_base and contacts:
-                try:
-                    import requests
-                    message = f"Emergency response safe-journey alert {incident_id}: the user missed a check-in near {landmark or 'the reported area'}. Track: {tracking_base}/track/{incident_id}"
-                    for contact_snapshot in contacts:
-                        phone = str(contact_snapshot.to_dict().get("phone", "")).strip()
-                        response = requests.post(
-                            f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
-                            auth=(sid, token),
-                            data={"From": sender, "To": phone, "Body": message[:1500]},
-                            timeout=10,
-                        )
-                        response.raise_for_status()
-                    mode = "sent"
-                except Exception:
-                    logger.exception("Safe Walk contact SMS failed for %s", walk_id)
-                    mode = "failed"
-            ref.update({"contactSmsMode": mode})
+            sms_result = queue_sim_sms(db, owner_id, incident_id)
+            ref.update({
+                "contactSmsMode": sms_result["mode"],
+                "contactSmsCount": sms_result["count"],
+                "contactSmsAt": now,
+                "contactSmsError": sms_result["error"],
+            })
             db.collection("safeWalks").document(walk_id).update({"expiryNotifiedAt": now})
             notify_user(db, owner_id, "Safe journey check-in missed", "Responders have been alerted because your check-in timer expired.", {"incidentId": incident_id})
             notify_admins(db, incident_id)
@@ -1053,50 +1086,87 @@ def notify_contacts(incident_id):
             "alreadyProcessed": True,
         })
 
-    contacts = list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3]
-    sid = os.environ.get("TWILIO_SID", "").strip()
-    token = os.environ.get("TWILIO_TOKEN", "").strip()
-    sender = os.environ.get("TWILIO_FROM", "").strip()
+    sms_result = queue_sim_sms(g.db, owner_id, incident_id)
+    ref.update({
+        "contactSmsMode": sms_result["mode"],
+        "contactSmsCount": sms_result["count"],
+        "contactSmsAt": now_utc(),
+        "contactSmsError": sms_result["error"],
+    })
+    contact_count = len(list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3]) if owner_id else 0
+    return jsonify({
+        "mode": sms_result["mode"],
+        "sentCount": sms_result["count"],
+        "contactCount": contact_count,
+        "error": sms_result["error"],
+    })
+
+
+@app.get("/incidents/<incident_id>/sms-payload")
+@authenticated
+def incident_sms_payload(incident_id):
+    incident = require_incident(get_incident_ref(incident_id))
+    profile = user_profile(g.identity["uid"])
+    owner_id = incident_owner_id(g.db, incident_id, incident)
+    if not is_operator_or_admin(profile) and owner_id != g.identity["uid"]:
+        abort(403, "Only the incident owner or an admin can retrieve SMS details.")
+    if incident.get("status") in {"RESOLVED", "CANCELLED"}:
+        abort(409, "This incident is closed; no SMS will be sent.")
+
+    contacts = list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3] if owner_id else []
+    recipients = []
+    for snapshot in contacts:
+        contact = snapshot.to_dict()
+        phone = str(contact.get("phone", "")).strip()
+        if re.fullmatch(r"\+?[0-9()\s.-]{5,25}", phone):
+            recipients.append({"phone": phone})
+    incident_type = incident.get("category") or incident.get("type") or "Emergency"
+    area = incident.get("address") or incident.get("generalArea") or incident.get("nearestLandmark") or "the reported location"
+    location = incident.get("userLocation") or incident.get("location")
     tracking_base = os.environ.get("PUBLIC_TRACKING_BASE_URL", "").rstrip("/")
-    mode = "none" if not contacts else "mock"
-    sent_count = 0
-    error_message = ""
-    if sid and token and sender and tracking_base and contacts:
-        try:
-            import requests
+    if tracking_base:
+        location_url = f"{tracking_base}/track/{incident_id}"
+    elif valid_location(location):
+        lat, lng = float(location["lat"]), float(location["lng"])
+        location_url = (
+            f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lng:.6f}"
+            f"#map=17/{lat:.6f}/{lng:.6f}"
+        )
+    else:
+        location_url = ""
+    message = f"EMERGENCY {incident_id}: {incident_type} ({incident.get('priority', 'High')}) near {area}."
+    if location_url:
+        message += f" Location: {location_url}"
+    return jsonify({"contacts": recipients, "message": message[:1500]}), 200, {"Cache-Control": "no-store"}
 
-            tracking_url = f"{tracking_base}/track/{incident_id}"
-            message = (
-                f"Emergency {incident_id}: {incident.get('category') or incident.get('type', 'Emergency')} reported "
-                f"near {incident.get('address') or incident.get('generalArea') or 'the reported location'}. "
-                f"Track: {tracking_url}"
-            )[:1500]
-            for contact_snapshot in contacts:
-                contact = contact_snapshot.to_dict()
-                phone = str(contact.get("phone", "")).strip()
-                if not re.fullmatch(r"\+?[0-9()\s.-]{5,25}", phone):
-                    raise ValueError("A saved contact has an invalid phone number.")
-                response = requests.post(
-                    f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
-                    auth=(sid, token),
-                    data={"From": sender, "To": phone, "Body": message},
-                    timeout=10,
-                )
-                response.raise_for_status()
-                sent_count += 1
-            mode = "sent"
-        except Exception as error:
-            logger.warning("Contact SMS failed for incident %s: %s", incident_id, error)
-            mode = "failed"
-            error_message = "One or more contact messages could not be sent."
 
+@app.post("/incidents/<incident_id>/sms-result")
+@authenticated
+def incident_sms_result(incident_id):
+    ref = get_incident_ref(incident_id)
+    incident = require_incident(ref)
+    profile = user_profile(g.identity["uid"])
+    owner_id = incident_owner_id(g.db, incident_id, incident)
+    if not is_operator_or_admin(profile) and owner_id != g.identity["uid"]:
+        abort(403, "Only the incident owner or an admin can report SMS results.")
+    if incident.get("status") in {"RESOLVED", "CANCELLED"}:
+        abort(409, "This incident is closed.")
+    body = request.get_json(silent=True)
+    submitted_count = body.get("submittedCount") if isinstance(body, dict) else None
+    if isinstance(submitted_count, bool) or not isinstance(submitted_count, int) or not 0 <= submitted_count <= 3:
+        return jsonify({"error": "Invalid submitted SMS count."}), 400
+    total_count = len(list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3]) if owner_id else 0
+    if submitted_count > total_count:
+        return jsonify({"error": "Submitted count exceeds the saved contact count."}), 400
+    mode = "submitted" if total_count > 0 and submitted_count == total_count else "partial" if submitted_count > 0 else "failed"
+    error_message = "" if mode == "submitted" else "One or more messages could not be submitted by the Android phone."
     ref.update({
         "contactSmsMode": mode,
-        "contactSmsCount": sent_count,
-        "contactSmsAt": now_utc(),
+        "contactSmsCount": submitted_count,
         "contactSmsError": error_message,
+        "contactSmsCompletedAt": now_utc(),
     })
-    return jsonify({"mode": mode, "sentCount": sent_count, "contactCount": len(contacts), "error": error_message})
+    return jsonify({"mode": mode, "submittedCount": submitted_count, "contactCount": total_count})
 
 
 @app.get("/incidents/<incident_id>/medical-id")

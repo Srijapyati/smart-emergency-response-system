@@ -13,6 +13,7 @@ import StudentTrackingCoordinator from './src/components/StudentTrackingCoordina
 import StudentSafetyBar from './src/components/StudentSafetyBar';
 import ConsentScreen from './src/screens/auth/ConsentScreen';
 import { registerPushToken } from './src/services/notifications';
+import { subscribeToSimSmsPush } from './src/services/simSms';
 import { signOut } from './src/services/auth';
 import { colors, shared } from './src/theme';
 import TrackScreen from './src/screens/TrackScreen';
@@ -89,6 +90,8 @@ export default function App() {
       if (stopProfile) stopProfile();
     };
   }, []);
+
+  useEffect(() => subscribeToSimSmsPush(), []);
 
   useEffect(() => {
     const uid = session.user?.uid;

@@ -6,11 +6,23 @@
     "orientation": "portrait",
     "scheme": "campussos",
     "userInterfaceStyle": "light",
-    "plugins": ["expo-location", "expo-notifications"],
-    "extra": { "eas": { "projectId": "" } },
+    "plugins": [
+      "expo-location",
+      "expo-notifications"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    },
     "web": {
       "bundler": "metro",
       "output": "single"
+    },
+    "android": {
+      "permissions": [
+        "android.permission.SEND_SMS"
+      ]
     }
   }
 }

@@ -265,10 +265,12 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
         <View style={shared.card}>
           <Text style={shared.heading}>Emergency contacts</Text>
           <Text style={shared.muted}>Contact notification: {incident.contactSmsMode || 'pending'}</Text>
-          {incident.contactSmsMode === 'sent' && <Text style={shared.text}>SMS sent to {incident.contactSmsCount || 0} saved contact(s).</Text>}
+          {incident.contactSmsMode === 'queued' && <Text style={shared.muted}>The Android phone has been asked to send the SMS. Keep it online; delivery may be delayed.</Text>}
+          {incident.contactSmsMode === 'submitted' && <Text style={shared.text}>Android submitted SMS to {incident.contactSmsCount || 0} saved contact(s). Carrier delivery is not confirmed.</Text>}
+          {incident.contactSmsMode === 'partial' && <Text style={shared.error}>Android submitted SMS to {incident.contactSmsCount || 0} contact(s), but at least one failed. Contact the others directly.</Text>}
           {incident.contactSmsMode === 'none' && <Text style={shared.muted}>No emergency contacts are saved. Add contacts in Contacts.</Text>}
-          {incident.contactSmsMode === 'mock' && <Text style={shared.muted}>Mock mode is active. Configure TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM, and PUBLIC_TRACKING_BASE_URL on the backend to send SMS.</Text>}
-          {incident.contactSmsMode === 'failed' && <Text style={shared.error}>At least one contact SMS could not be sent. Contact them directly.</Text>}
+          {incident.contactSmsMode === 'not_configured' && <Text style={shared.muted}>No Android phone is connected for SIM SMS. Install the Android app, sign in, and enable automatic SMS in Contacts.</Text>}
+          {incident.contactSmsMode === 'failed' && <Text style={shared.error}>The Android phone could not submit the SMS. Contact your emergency contacts directly.</Text>}
           <Pressable style={shared.buttonOutline} onPress={() => navigation.navigate('Contacts')} accessibilityRole="button">
             <Text style={shared.buttonOutlineText}>Manage saved contacts</Text>
           </Pressable>
