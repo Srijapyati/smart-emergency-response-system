@@ -10,6 +10,7 @@ Smart Emergency Response coordinates SOS reports, verified responders, emergency
 - Automatic assignment to the nearest available matching responder. An unaccepted assignment is offered again after 60 seconds; open requests escalate after two minutes.
 - Operator and administrator dashboards with a live map, filters, manual assignment, analytics, CSV export, and role-appropriate access. Administrators can approve responders, manage accounts and partners, and review audit history.
 - OpenStreetMap searches for nearby hospitals, police stations, and fire stations; address lookup; and adaptive walking or driving routes. Map data may be incomplete or outdated.
+- Configurable emergency and local-response helplines on the SOS and First Aid screens. Tapping a number opens the phone dialer; the user reviews and places the call.
 - Owner-managed Medical ID. The user, assigned responder, and authorized operations staff can retrieve it through the API while an incident is open.
 - English and Hindi for core user flows. First-aid protocols are fixed, source-linked adult guidance in English, with read-aloud support.
 
@@ -86,8 +87,8 @@ Important app settings:
 | Variable | Purpose |
 | --- | --- |
 | `EXPO_PUBLIC_API_URL` | Flask API base URL. Use HTTPS in production. |
-| `EXPO_PUBLIC_EMERGENCY_NUMBER` | Official emergency number for the deployment region. There is no region-specific default. |
-| `EXPO_PUBLIC_LOCAL_RESPONSE_NUMBER` | Optional local response or organization number. |
+| `EXPO_PUBLIC_EMERGENCY_NUMBER` | Official emergency number for the deployment region. There is no region-specific default. Shown as a tap-to-call helpline. |
+| `EXPO_PUBLIC_LOCAL_RESPONSE_NUMBER` | Optional local response or organization number. Shown as a second tap-to-call helpline. |
 | `EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN` | Optional domain restriction without `@`. Leave blank to accept any valid email domain. |
 | `EXPO_PUBLIC_DEFAULT_COUNTRY_CODE` | Optional digits-only country code for phone numbers entered without `+`. |
 | `EXPO_PUBLIC_MAP_CENTER` | Optional initial map center as `latitude,longitude`. User GPS normally centers maps. |

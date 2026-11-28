@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import { EMERGENCY_NUMBER, LOCAL_RESPONSE_NUMBER } from '../config';
+import EmergencyHelplinesCard from '../components/EmergencyHelplinesCard';
 import { classify, localClassify, INCIDENT_CATEGORIES } from '../services/classify';
 import { createIncident, newIncidentId } from '../services/incidents';
 import { geocodeAddress } from '../services/places';
@@ -198,6 +199,7 @@ export default function HomeScreen({ navigation, profile }) {
     <ScrollView style={shared.screen} contentContainerStyle={shared.content}>
       <Text style={shared.title}>{translate('appTitle', language)}</Text>
       <Text style={shared.muted}>{translate('sosInstructions', language)}</Text>
+      <EmergencyHelplinesCard language={language} />
       <TextInput
         style={[shared.input, styles.describe]}
         placeholder={translate('description', language)}

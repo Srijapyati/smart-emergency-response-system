@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
+import EmergencyHelplinesCard from '../components/EmergencyHelplinesCard';
 import { FIRST_AID_PROTOCOLS } from '../services/firstAid';
 import { translate } from '../services/i18n';
 import { shared } from '../theme';
@@ -23,9 +24,10 @@ export default function FirstAidScreen({ profile }) {
     <ScrollView style={shared.screen} contentContainerStyle={shared.content}>
       <View style={shared.card}>
         <Text style={shared.title}>{translate('firstAid', profile?.language)}</Text>
-        <Text style={shared.muted}>These fixed, source-linked adult first-aid steps do not replace emergency services or hands-on training. Call your configured local emergency number for a life-threatening emergency.</Text>
+        <Text style={shared.muted}>These fixed, source-linked adult first-aid steps do not replace emergency services or hands-on training. For a life-threatening emergency, use the configured helpline below.</Text>
         <Text style={shared.muted}>{translate('firstAidEnglish', profile?.language)}</Text>
       </View>
+      <EmergencyHelplinesCard language={profile?.language || 'en'} />
       {!!speechError && <Text style={shared.error}>{speechError}</Text>}
       {FIRST_AID_PROTOCOLS.map((protocol) => {
         const expanded = openId === protocol.id;
