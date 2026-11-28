@@ -1,6 +1,6 @@
 # Smart Emergency Response
 
-Smart Emergency Response coordinates SOS reports, verified responders, emergency operators, and system administrators. It is designed for use in a community, workplace, public venue, or campus. It supports local emergency services and does not replace them. Configure the official local emergency number before deployment.
+Smart Emergency Response coordinates SOS reports, verified responders, emergency operators, and system administrators. It is designed for use in a community, workplace, or public venue. It supports local emergency services and does not replace them.
 
 ## What is included
 
@@ -10,7 +10,7 @@ Smart Emergency Response coordinates SOS reports, verified responders, emergency
 - Automatic assignment to the nearest available matching responder. An unaccepted assignment is offered again after 60 seconds; open requests escalate after two minutes.
 - Operator and administrator dashboards with a live map, filters, manual assignment, analytics, CSV export, and role-appropriate access. Administrators can approve responders, manage accounts and partners, and review audit history.
 - OpenStreetMap searches for nearby hospitals, police stations, and fire stations; address lookup; and adaptive walking or driving routes. Map data may be incomplete or outdated.
-- Configurable emergency and local-response helplines on the SOS and First Aid screens. Tapping a number opens the phone dialer; the user reviews and places the call.
+- India emergency helplines on the home and First Aid screens: 112 (nationwide emergency response), 102 (ambulance/patient transport; availability varies by State/UT), and 1098 (24×7 Child Helpline). Tapping a number opens the phone dialer for the user to review and place the call. See the [Ministry of Home Affairs](https://www.mha.gov.in/emergency-response-support-system-erss), [National Health Mission](https://nhm.gov.in/nhm_live/index1.php?lang=1&level=2&lid=189&sublinkid=1217), and [Ministry of Women and Child Development](https://www.wcd.gov.in/child/child-helpline) for official details.
 - Owner-managed Medical ID. The user, assigned responder, and authorized operations staff can retrieve it through the API while an incident is open.
 - English and Hindi for core user flows. First-aid protocols are fixed, source-linked adult guidance in English, with read-aloud support.
 
@@ -20,21 +20,21 @@ Smart Emergency Response coordinates SOS reports, verified responders, emergency
 2. Firebase Authentication handles accounts. Firestore stores user profiles, incidents, private identity, contacts, safe journeys, Medical IDs, partners, audit events, and public tracking records.
 3. The Flask API verifies Firebase ID tokens and owns dispatch, incident transitions, contact SMS, phone OTP, and protected Medical ID access.
 4. A single in-process Flask worker polls Firestore, retries assignments, escalates incidents, triggers missed safe-journey check-ins, and purges retained location data.
-5. Expo push notifications alert users, responders, operators, and administrators. Twilio sends contact SMS if configured; otherwise the app records mock mode.
+5. Expo push notifications alert users, responders, operators, and administrators. The signed-in Android app can send contact SMS from its SIM when automatic SMS is enabled; Twilio Verify is optional for phone OTP.
 
 The worker runs inside the Flask process. Deploy one always-running API instance with one Gunicorn worker. Scale-to-zero hosting pauses dispatch and safe-journey checks.
 
 ## Deploy the web app and API
 
-The web client and Flask API need separate services. Use Vercel for the Expo web export and Railway for the always-running API.
+The web client and Flask API need separate services. This deployment uses Vercel for the Expo web export and Render for the API.
 
-1. In Railway, create a service from this GitHub repository and set its root directory to `/backend`. The `Procfile` binds Gunicorn to Railway's assigned port and keeps one worker for the dispatch poller. Configure `/health` as the health check and generate a public HTTPS domain.
-2. Add the backend variables in Railway's Variables tab. At minimum, configure `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON`; keep the service-account JSON only in Railway's secret variable store. Set `DISPATCH_WORKER_ENABLED=true`, `LOCATION_RETENTION_DAYS=30`, and the optional Anthropic and Twilio variables only if those integrations are enabled.
+1. In Render, create a Web Service from this GitHub repository and set its root directory to `backend`. Use `pip install -r requirements.txt` as the build command and `gunicorn --workers 1 --threads 8 app:app` as the start command. Configure `/health` as the health check and use one always-running instance for the dispatch poller.
+2. Add the backend variables in Render's Environment tab. At minimum, configure `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON`; keep the service-account JSON only in Render's secret environment. Set `DISPATCH_WORKER_ENABLED=true`, `LOCATION_RETENTION_DAYS=30`, and configure Twilio Verify only if phone OTP is enabled.
 3. Import the same repository into Vercel and set the root directory to `app`. The included `vercel.json` runs `npx expo export --platform web`, publishes `dist`, and routes app paths to the SPA entry point.
-4. Add the `EXPO_PUBLIC_FIREBASE_*` web-app values from Firebase and set `EXPO_PUBLIC_API_URL` to the Railway HTTPS domain. Set `EXPO_PUBLIC_TRACKING_BASE_URL` to the Vercel production URL. Leave `EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN` blank to allow personal email domains.
-5. Set Railway's `CORS_ORIGINS` and `PUBLIC_TRACKING_BASE_URL` to the Vercel production origin, then redeploy the API. Use the exact origin, including `https://`, in `CORS_ORIGINS`.
+4. Add the `EXPO_PUBLIC_FIREBASE_*` web-app values from Firebase and set `EXPO_PUBLIC_API_URL` to `https://smart-emergency-system-api.onrender.com`. Set `EXPO_PUBLIC_TRACKING_BASE_URL` to the Vercel production URL. Leave `EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN` blank to allow personal email domains.
+5. Set Render's `CORS_ORIGINS` to the exact Vercel production origin, including `https://` but without a trailing slash. For this deployment, use `https://smart-emergency-system-tau.vercel.app`. Set `PUBLIC_TRACKING_BASE_URL` to the same Vercel origin, then redeploy Render. After changing Vercel variables, redeploy Vercel too.
 
-The Vercel URL is the user-facing app URL; the Railway URL is its API. The app needs the Firebase web configuration and Railway API URL before its first successful production build. The API needs Firebase Admin credentials before authentication-dependent requests can work.
+The Vercel URL is the user-facing app URL; the Render URL is its API. A production build falls back to this project's Render API if `EXPO_PUBLIC_API_URL` is missing or mistakenly points to localhost. The API needs Firebase Admin credentials before authenticated requests can work. Render's free service may sleep; API actions can take up to 75 seconds while it wakes.
 
 ## Requirements
 
@@ -86,9 +86,9 @@ Important app settings:
 
 | Variable | Purpose |
 | --- | --- |
-| `EXPO_PUBLIC_API_URL` | Flask API base URL. Use HTTPS in production. |
-| `EXPO_PUBLIC_EMERGENCY_NUMBER` | Official emergency number for the deployment region. There is no region-specific default. Shown as a tap-to-call helpline. |
-| `EXPO_PUBLIC_LOCAL_RESPONSE_NUMBER` | Optional local response or organization number. Shown as a second tap-to-call helpline. |
+| `EXPO_PUBLIC_API_URL` | Flask API base URL. Use HTTPS in production. Production builds fall back to this project's Render URL if unset. |
+| `EXPO_PUBLIC_EMERGENCY_NUMBER` | Optional emergency number used by SOS SMS fallback and incident call action. Defaults to India's 112. |
+| `EXPO_PUBLIC_LOCAL_RESPONSE_NUMBER` | Optional local response or organization number shown as an extra tap-to-call helpline. |
 | `EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN` | Optional domain restriction without `@`. Leave blank to accept any valid email domain. |
 | `EXPO_PUBLIC_DEFAULT_COUNTRY_CODE` | Optional digits-only country code for phone numbers entered without `+`. |
 | `EXPO_PUBLIC_MAP_CENTER` | Optional initial map center as `latitude,longitude`. User GPS normally centers maps. |
@@ -124,9 +124,8 @@ Set backend variables in `backend/.env` or the host's secret manager:
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Alternative server-side JSON value. Use one credential source only. |
 | `DISPATCH_WORKER_ENABLED` | Set `true` to run dispatch and safe-journey polling. |
 | `LOCATION_RETENTION_DAYS` | Closed incident, responder, and safe-journey location retention; defaults to 30 days. |
-| `CORS_ORIGINS` | Comma-separated allowed browser origins. `*` is for local development; use the exact production origin in deployment. |
-| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM` | Twilio credentials and sender for contact SMS. `TWILIO_FROM` must be a Twilio-approved sender in E.164 format. |
-| `TWILIO_VERIFY_SERVICE_SID` | Optional Twilio Verify service for SMS phone OTP. This is separate from the contact-SMS sender. |
+| `CORS_ORIGINS` | Comma-separated allowed browser origins. Use the exact Vercel production origin in Render, without a trailing slash. |
+| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Optional Twilio Verify credentials for phone OTP. These are not used for contact SMS from the Android SIM. |
 | `PUBLIC_TRACKING_BASE_URL` | Public web origin used in contact SMS tracking links. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional incident classifier. Keyword fallback is used without a working key. |
 | `LOG_LEVEL` | Optional Flask log level. |
@@ -157,7 +156,7 @@ Run one instance only. `/health` is the unauthenticated health check.
 
 Phone OTP is optional. To enable it, create a Twilio Verify service and configure `TWILIO_SID`, `TWILIO_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` on the backend. Users can request and confirm a code in **Profile**. Without these settings, account creation and ordinary app use still work, but phone verification is unavailable.
 
-For contact SMS, configure `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`, and `PUBLIC_TRACKING_BASE_URL`. Saved contact phone numbers must include a country code. Missing contact-SMS settings produce `mock` mode; the app does not claim an SMS was delivered.
+For automatic contact SMS from a SIM, install the Android app, sign in with the same account, and enable automatic SMS in **Contacts**. Keep that phone online with SMS permission granted. The Vercel web app queues the request through the API; it cannot send from a phone SIM by itself. An Android submission is not confirmation of carrier delivery. See [`app/ANDROID_SIM_SMS.md`](app/ANDROID_SIM_SMS.md) for setup. Twilio is only used for optional phone OTP in this build.
 
 ## Privacy and emergency-service notes
 

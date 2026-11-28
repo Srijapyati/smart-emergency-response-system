@@ -24,7 +24,7 @@ export default function FirstAidScreen({ profile }) {
     <ScrollView style={shared.screen} contentContainerStyle={shared.content}>
       <View style={shared.card}>
         <Text style={shared.title}>{translate('firstAid', profile?.language)}</Text>
-        <Text style={shared.muted}>These fixed, source-linked adult first-aid steps do not replace emergency services or hands-on training. For a life-threatening emergency, use the configured helpline below.</Text>
+        <Text style={shared.muted}>These fixed, source-linked adult first-aid steps do not replace emergency services or hands-on training. For a life-threatening emergency in India, use the helplines below.</Text>
         <Text style={shared.muted}>{translate('firstAidEnglish', profile?.language)}</Text>
       </View>
       <EmergencyHelplinesCard language={profile?.language || 'en'} />

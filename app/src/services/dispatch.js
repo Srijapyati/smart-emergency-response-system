@@ -1,7 +1,7 @@
 import { auth } from '../firebase';
 import { API_URL } from '../config';
 
-async function request(path, method = 'GET', body, timeoutMs = 8000) {
+async function request(path, method = 'GET', body, timeoutMs = 75000) {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to continue.');
   const token = await user.getIdToken();
@@ -20,6 +20,14 @@ async function request(path, method = 'GET', body, timeoutMs = 8000) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
     return data;
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new Error(`The emergency API at ${API_URL} did not respond within 75 seconds. Render may be waking; please retry.`);
+    }
+    if (/failed to fetch|network request failed/i.test(error?.message || '')) {
+      throw new Error(`Could not reach the emergency API at ${API_URL}. Check Vercel's EXPO_PUBLIC_API_URL and Render's CORS_ORIGINS settings, then redeploy.`);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }

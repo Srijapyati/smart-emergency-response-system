@@ -18,7 +18,12 @@ from werkzeug.exceptions import HTTPException
 load_dotenv()
 
 app = Flask(__name__)
-CORS(app, origins=os.environ.get("CORS_ORIGINS", "*").split(","))
+cors_origins = [
+    value.strip().strip("\"'").rstrip("/")
+    for value in os.environ.get("CORS_ORIGINS", "*").split(",")
+    if value.strip().strip("\"'")
+]
+CORS(app, origins=cors_origins or ["*"], allow_headers=["Authorization", "Content-Type"])
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("emergency-response")
 

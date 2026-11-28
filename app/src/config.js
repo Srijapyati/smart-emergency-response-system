@@ -1,6 +1,11 @@
 // Expo inlines EXPO_PUBLIC_* values only when written as process.env.EXPO_PUBLIC_NAME.
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/$/, '');
-export const EMERGENCY_NUMBER = (process.env.EXPO_PUBLIC_EMERGENCY_NUMBER || '').trim();
+const PRODUCTION_API_URL = 'https://smart-emergency-system-api.onrender.com';
+const DEFAULT_API_URL = process.env.NODE_ENV === 'development' ? 'http://localhost:5000' : PRODUCTION_API_URL;
+const configuredApiUrl = (process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL).trim();
+const normalizedApiUrl = configuredApiUrl.replace(/\/+$/, '').replace(/\/health$/i, '');
+const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(normalizedApiUrl);
+export const API_URL = process.env.NODE_ENV === 'production' && pointsToLocalhost ? PRODUCTION_API_URL : normalizedApiUrl;
+export const EMERGENCY_NUMBER = (process.env.EXPO_PUBLIC_EMERGENCY_NUMBER || '112').trim();
 export const LOCAL_RESPONSE_NUMBER = (
   process.env.EXPO_PUBLIC_LOCAL_RESPONSE_NUMBER || process.env.EXPO_PUBLIC_CAMPUS_SECURITY_NUMBER || ''
 ).trim();

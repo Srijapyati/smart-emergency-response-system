@@ -4,7 +4,7 @@ import AppMap from '../components/AppMap';
 import StatusPills from '../components/StatusPills';
 import { EMERGENCY_NUMBER, LOCAL_RESPONSE_NUMBER, publicTrackingUrl } from '../config';
 import { auth } from '../firebase';
-import { getIncidentTracking } from '../services/dispatch';
+import { getIncidentTracking, notifyContacts } from '../services/dispatch';
 import { setStatus, subscribeIncident } from '../services/incidents';
 import { findNearbyHelp, nearestHelp } from '../services/places';
 import { findNearbyPartners } from '../services/partners';
@@ -28,6 +28,10 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
   const { id } = nav.params;
   const [incident, setIncident] = useState(undefined);
   const [error, setError] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [contactRetryBusy, setContactRetryBusy] = useState(false);
+  const [contactRetryError, setContactRetryError] = useState('');
+  const [contactRetryMessage, setContactRetryMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [nearby, setNearby] = useState({ loading: true, target: null, route: null, results: { hospital: [], police: [], fire: [] }, error: '' });
   const [nearbyPartners, setNearbyPartners] = useState([]);
@@ -132,10 +136,33 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
 
   async function onStatus(status) {
     setError('');
+    setStatusBusy(true);
     try {
       await setStatus(id, status);
     } catch (e) {
       setError(`Could not update the incident: ${e.message}`);
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  async function retryContactNotification() {
+    setContactRetryBusy(true);
+    setContactRetryError('');
+    setContactRetryMessage('');
+    try {
+      const result = await notifyContacts(id);
+      if (result.mode === 'queued') setContactRetryMessage('The Android phone was asked to send the SMS. Keep it online; carrier delivery is not confirmed.');
+      else if (result.mode === 'submitted') setContactRetryMessage(`Android submitted SMS to ${result.submittedCount || result.sentCount || 0} saved contact(s). Carrier delivery is not confirmed.`);
+      else if (result.mode === 'partial') setContactRetryError('Android submitted some SMS messages, but at least one failed. Contact the others directly.');
+      else if (result.mode === 'not_configured') setContactRetryMessage('Install and sign in to the Android app, then enable automatic SMS in Contacts.');
+      else if (result.mode === 'none') setContactRetryMessage('No emergency contacts are saved. Add contacts in Contacts.');
+      else if (result.mode === 'failed') setContactRetryError(result.error || 'The Android phone could not queue the SMS. Check that the phone is online and automatic SIM SMS is enabled.');
+      else setContactRetryMessage('The notification request was received. Refresh the incident status shortly.');
+    } catch (e) {
+      setContactRetryError(`Could not retry contact notification: ${e.message}`);
+    } finally {
+      setContactRetryBusy(false);
     }
   }
 
@@ -271,6 +298,11 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
           {incident.contactSmsMode === 'none' && <Text style={shared.muted}>No emergency contacts are saved. Add contacts in Contacts.</Text>}
           {incident.contactSmsMode === 'not_configured' && <Text style={shared.muted}>No Android phone is connected for SIM SMS. Install the Android app, sign in, and enable automatic SMS in Contacts.</Text>}
           {incident.contactSmsMode === 'failed' && <Text style={shared.error}>The Android phone could not submit the SMS. Contact your emergency contacts directly.</Text>}
+          {(!incident.contactSmsMode || incident.contactSmsMode === 'pending') && <Pressable style={shared.buttonOutline} onPress={retryContactNotification} disabled={contactRetryBusy} accessibilityRole="button">
+            <Text style={shared.buttonOutlineText}>{contactRetryBusy ? 'Retrying contact notification…' : 'Retry contact notification'}</Text>
+          </Pressable>}
+          {!!contactRetryMessage && <Text style={shared.muted}>{contactRetryMessage}</Text>}
+          {!!contactRetryError && <Text style={shared.error}>{contactRetryError}</Text>}
           <Pressable style={shared.buttonOutline} onPress={() => navigation.navigate('Contacts')} accessibilityRole="button">
             <Text style={shared.buttonOutlineText}>Manage saved contacts</Text>
           </Pressable>
@@ -284,8 +316,8 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
         <Text style={shared.text}>{incident.status}</Text>
         {!isOwner && <StatusPills status={incident.status} onChange={onStatus} />}
         {isOwner && openIncident && (
-          <Pressable style={shared.buttonOutline} onPress={() => onStatus('CANCELLED')} accessibilityRole="button" accessibilityLabel="Cancel this incident as a false alarm">
-            <Text style={shared.buttonOutlineText}>Cancel as false alarm</Text>
+          <Pressable style={shared.buttonOutline} onPress={() => onStatus('CANCELLED')} disabled={statusBusy} accessibilityRole="button" accessibilityLabel="Cancel this incident as a false alarm">
+            <Text style={shared.buttonOutlineText}>{statusBusy ? 'Cancelling…' : 'Cancel as false alarm'}</Text>
           </Pressable>
         )}
         {!!error && <Text style={shared.error}>{error}</Text>}
