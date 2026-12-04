@@ -1,6 +1,6 @@
-# Smart Emergency Response
+# Smart Emergency Response System
 
-Smart Emergency Response coordinates SOS reports, verified responders, emergency operators, and system administrators. It is designed for use in a community, workplace, or public venue. It supports local emergency services and does not replace them.
+Smart Emergency Response System coordinates SOS reports, verified responders, emergency operators, and system administrators. It is designed for use in a community, workplace, or public venue. It supports local emergency services and does not replace them.
 
 ## Screenshot
 <img width="1920" height="1427" alt="screencapture-smart-emergency-system-tau-vercel-app-2026-12-04-14_30_14" src="https://github.com/user-attachments/assets/988f663a-eba2-4c61-abac-adc3934c6542" />
