@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { signIn } from '../../services/auth';
+import { resetPassword, signIn } from '../../services/auth';
 import { colors, shared } from '../../theme';
 
 export default function LoginScreen({ navigation }) {
@@ -8,10 +8,12 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   async function submit() {
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       await signIn(email, password);
     } catch (e) {
@@ -20,31 +22,48 @@ export default function LoginScreen({ navigation }) {
     }
   }
 
+  async function forgotPassword() {
+    setError('');
+    setNotice('');
+    try {
+      await resetPassword(email);
+      setNotice('Password reset email sent. Check your inbox and spam folder.');
+    } catch (e) {
+      setError(e.message || 'Could not send a password reset email.');
+    }
+  }
+
   return (
     <ScrollView style={shared.screen} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
       <View style={shared.card}>
         <Text style={shared.title}>Smart Emergency Response</Text>
         <Text style={shared.muted}>Sign in with your account.</Text>
+        <Text style={shared.inputLabel}>Email address</Text>
         <TextInput
           style={shared.input}
-          placeholder="Email"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
           autoComplete="email"
+          placeholderTextColor={colors.muted}
           accessibilityLabel="Email"
         />
+        <Text style={shared.inputLabel}>Password</Text>
         <TextInput
           style={shared.input}
-          placeholder="Password"
           value={password}
           onChangeText={setPassword}
           secureTextEntry
           autoComplete="password"
+          placeholderTextColor={colors.muted}
           accessibilityLabel="Password"
         />
+        <Pressable style={shared.linkButton} onPress={forgotPassword} accessibilityRole="button">
+          <Text style={shared.linkButtonText}>Forgot password?</Text>
+        </Pressable>
         {!!error && <Text style={shared.error}>{error}</Text>}
+        {!!notice && <Text style={shared.muted}>{notice}</Text>}
         <Pressable style={shared.button} onPress={submit} disabled={busy} accessibilityRole="button">
           {busy ? <ActivityIndicator color={colors.white} /> : <Text style={shared.buttonText}>Sign in</Text>}
         </Pressable>

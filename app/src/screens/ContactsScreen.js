@@ -94,16 +94,16 @@ export default function ContactsScreen() {
         ) : (
           <Text style={[shared.muted, { marginTop: 12 }]}>Install and sign in to the Android app, then enable SIM SMS in Contacts to send automatically.</Text>
         )}
+        <Text style={shared.inputLabel}>Contact name</Text>
         <TextInput
           style={shared.input}
-          placeholder="Name"
           value={name}
           onChangeText={setName}
           accessibilityLabel="Contact name"
         />
+        <Text style={shared.inputLabel}>Phone number with country code</Text>
         <TextInput
           style={shared.input}
-          placeholder="Phone number with country code"
           value={phone}
           onChangeText={setPhone}
           keyboardType="phone-pad"

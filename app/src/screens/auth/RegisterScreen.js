@@ -31,33 +31,37 @@ export default function RegisterScreen({ navigation }) {
         <Text style={shared.muted}>
           {ALLOWED_EMAIL_DOMAIN ? `This deployment allows accounts ending in @${ALLOWED_EMAIL_DOMAIN}.` : translate('emailDomainNote')} Responders must apply and be verified; operators and admins are assigned by an administrator.
         </Text>
-        <TextInput style={shared.input} placeholder={translate('fullName')} value={name} onChangeText={setName} autoComplete="name" accessibilityLabel={translate('fullName')} />
+        <Text style={shared.inputLabel}>Full name</Text>
+        <TextInput style={shared.input} value={name} onChangeText={setName} autoComplete="name" accessibilityLabel={translate('fullName')} />
+        <Text style={shared.inputLabel}>Email address</Text>
         <TextInput
           style={shared.input}
-          placeholder={translate('emailAddress')}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
           autoComplete="email"
+          placeholderTextColor={colors.muted}
           accessibilityLabel={translate('emailAddress')}
         />
+        <Text style={shared.inputLabel}>Phone number with country code</Text>
         <TextInput
           style={shared.input}
-          placeholder={translate('phoneCountry')}
           value={phone}
           onChangeText={setPhone}
           keyboardType="phone-pad"
           autoComplete="tel"
+          placeholderTextColor={colors.muted}
           accessibilityLabel="Phone number"
         />
+        <Text style={shared.inputLabel}>Password (at least 8 characters)</Text>
         <TextInput
           style={shared.input}
-          placeholder={translate('passwordLength')}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
           autoComplete="new-password"
+          placeholderTextColor={colors.muted}
           accessibilityLabel="Password"
         />
         {!!error && <Text style={shared.error}>{error}</Text>}

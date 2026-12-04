@@ -53,11 +53,11 @@ async function authenticatedRequest(path, method = 'GET', body) {
   return data;
 }
 
-async function reportSmsResult(incidentId, submittedCount, error = '') {
+async function reportSmsResult(incidentId, submittedCount, error = '', attemptId = '', deliveryUnknown = false) {
   return authenticatedRequest(
     '/incidents/' + encodeURIComponent(incidentId) + '/sms-result',
     'POST',
-    { submittedCount, error }
+    { submittedCount, error, ...(attemptId ? { attemptId } : {}), ...(deliveryUnknown ? { deliveryUnknown: true } : {}) }
   );
 }
 
@@ -69,25 +69,53 @@ async function processSmsPush(data) {
   if (!incidentId || activeIncidentIds.has(incidentId)) return;
   activeIncidentIds.add(incidentId);
   try {
-    const smsState = await getSimSmsState();
-    if (!smsState.enabled || !smsState.permissionGranted) {
-      await reportSmsResult(incidentId, 0, 'SIM SMS is not enabled on the Android phone.');
+    const attemptId = typeof data.attemptId === 'string' ? data.attemptId : '';
+    const receiptBase = PROCESSED_KEY + incidentId;
+    const receiptKey = `${receiptBase}:${attemptId || 'legacy'}`;
+    const saveReceipt = (receipt) => AsyncStorage.setItem(receiptKey, JSON.stringify(receipt));
+    const previousRaw = await AsyncStorage.getItem(receiptKey);
+    if (previousRaw) {
+      let previous;
+      try { previous = JSON.parse(previousRaw); } catch { previous = { state: previousRaw }; }
+      if (previous.state === 'done' || previous.state === 'unknown') return;
+      if (previous.state === 'result') {
+        await reportSmsResult(incidentId, previous.submittedCount, previous.error, attemptId);
+        await saveReceipt({ ...previous, state: 'done' });
+        return;
+      }
+      if (previous.state === 'sending') {
+        const message = 'The Android SMS attempt was interrupted; submission could not be confirmed. Check with contacts before retrying.';
+        await reportSmsResult(incidentId, 0, message, attemptId, true);
+        await saveReceipt({ state: 'unknown' });
+        return;
+      }
+    }
+
+    // Older builds used one receipt per incident. Treat it as uncertain instead
+    // of resending, because the old receipt cannot say which SMS reached the SIM.
+    if (attemptId && await AsyncStorage.getItem(receiptBase)) {
+      const message = 'A previous app build recorded an SMS attempt without a delivery result. Check with contacts before retrying.';
+      await reportSmsResult(incidentId, 0, message, attemptId, true);
+      await saveReceipt({ state: 'unknown' });
       return;
     }
 
-    const receiptKey = PROCESSED_KEY + incidentId;
-    if (await AsyncStorage.getItem(receiptKey)) return;
+    const smsState = await getSimSmsState();
+    if (!smsState.enabled || !smsState.permissionGranted) {
+      await reportSmsResult(incidentId, 0, 'SIM SMS is not enabled on the Android phone.', attemptId);
+      return;
+    }
 
     const payload = await authenticatedRequest(
       '/incidents/' + encodeURIComponent(incidentId) + '/sms-payload'
     );
     const contacts = Array.isArray(payload.contacts) ? payload.contacts.slice(0, 3) : [];
     if (!contacts.length || !payload.message) {
-      await reportSmsResult(incidentId, 0, 'No emergency contacts are available.');
+      await reportSmsResult(incidentId, 0, 'No emergency contacts are available.', attemptId);
       return;
     }
 
-    await AsyncStorage.setItem(receiptKey, 'sending');
+    await saveReceipt({ state: 'sending' });
     let submittedCount = 0;
     for (const contact of contacts) {
       try {
@@ -101,12 +129,10 @@ async function processSmsPush(data) {
     const resultError = submittedCount === contacts.length
       ? ''
       : 'One or more messages could not be submitted by the Android phone.';
-    try {
-      await reportSmsResult(incidentId, submittedCount, resultError);
-    } finally {
-      // Keep a local receipt even if reporting failed so a repeated push cannot duplicate SMS.
-      await AsyncStorage.setItem(receiptKey, 'done');
-    }
+    const resultReceipt = { state: 'result', submittedCount, error: resultError };
+    await saveReceipt(resultReceipt);
+    await reportSmsResult(incidentId, submittedCount, resultError, attemptId);
+    await saveReceipt({ ...resultReceipt, state: 'done' });
   } finally {
     activeIncidentIds.delete(incidentId);
   }

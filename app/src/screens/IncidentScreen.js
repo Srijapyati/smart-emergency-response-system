@@ -9,7 +9,7 @@ import { setStatus, subscribeIncident } from '../services/incidents';
 import { findNearbyHelp, nearestHelp } from '../services/places';
 import { findNearbyPartners } from '../services/partners';
 import { loadMedicalIdForIncident } from '../services/medical';
-import { getRouteForDistance } from '../services/routing';
+import { getRouteForDistance, profileForDistance } from '../services/routing';
 import { colors, markerColors, priorityColors, shared } from '../theme';
 
 const mapStyle = { height: 320, borderRadius: 12 };
@@ -155,6 +155,7 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
       if (result.mode === 'queued') setContactRetryMessage('The Android phone was asked to send the SMS. Keep it online; carrier delivery is not confirmed.');
       else if (result.mode === 'submitted') setContactRetryMessage(`Android submitted SMS to ${result.submittedCount || result.sentCount || 0} saved contact(s). Carrier delivery is not confirmed.`);
       else if (result.mode === 'partial') setContactRetryError('Android submitted some SMS messages, but at least one failed. Contact the others directly.');
+      else if (result.mode === 'unknown') setContactRetryError('The previous SMS attempt may have sent messages, but the phone could not confirm. Check with your contacts before retrying to avoid duplicates.');
       else if (result.mode === 'not_configured') setContactRetryMessage('Install and sign in to the Android app, then enable automatic SMS in Contacts.');
       else if (result.mode === 'none') setContactRetryMessage('No emergency contacts are saved. Add contacts in Contacts.');
       else if (result.mode === 'failed') setContactRetryError(result.error || 'The Android phone could not queue the SMS. Check that the phone is online and automatic SIM SMS is enabled.');
@@ -212,6 +213,21 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
     } catch (e) { setError(`Could not share the tracking link: ${e.message}`); }
   }
 
+  function openPlaceDirections(place) {
+    const from = liveLocationRef.current || incident?.location;
+    if (!from || !Number.isFinite(place?.lat) || !Number.isFinite(place?.lng)) {
+      setError('A valid incident location is needed to open directions.');
+      return;
+    }
+    const profile = profileForDistance(from, place);
+    const engine = profile === 'foot' ? 'fossgis_osrm_foot' : 'fossgis_osrm_car';
+    const params = new URLSearchParams({
+      engine,
+      route: `${from.lat},${from.lng};${place.lat},${place.lng}`,
+    });
+    open(`https://www.openstreetmap.org/directions?${params.toString()}`, setError);
+  }
+
   return (
     <ScrollView style={shared.screen} contentContainerStyle={shared.content}>
       <View style={[shared.card, { borderLeftWidth: 8, borderLeftColor: priorityColors[incident.priority] || colors.red }]}>
@@ -249,7 +265,7 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
 
       <View style={shared.card}>
         <Text style={shared.heading}>Nearby emergency services</Text>
-        <Text style={shared.muted}>Locations come from OpenStreetMap and may be incomplete. Call the official local emergency number for urgent help.</Text>
+        <Text style={shared.muted}>Locations come from OpenStreetMap and may be incomplete. Tap a service for directions. Call the official local emergency number for urgent help.</Text>
         <AppMap style={mapStyle} markers={nearbyMarkers} route={nearby.route?.coords || []} center={liveLocation} />
         {nearby.loading && <ActivityIndicator color={colors.red} />}
         {nearby.loading && !nearby.target && <Text style={shared.muted}>Searching OpenStreetMap for nearby hospitals, police, and fire stations…</Text>}
@@ -270,7 +286,11 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
         )}
         {Object.entries(nearby.results || {}).map(([kind, places]) => <View key={kind} style={{ gap: 4 }}>
           <Text style={shared.heading}>{({ hospital: 'Hospitals', police: 'Police stations', fire: 'Fire stations' })[kind]}</Text>
-          {places.slice(0, 3).map((place) => <Text key={place.id} style={shared.text}>{place.name} · {place.distanceKm.toFixed(1)} km</Text>)}
+          {places.slice(0, 3).map((place) => (
+            <Pressable key={place.id} style={shared.linkButton} onPress={() => openPlaceDirections(place)} accessibilityRole="link" accessibilityLabel={`Directions to ${place.name}`}>
+              <Text style={shared.linkButtonText}>{place.name} · {place.distanceKm.toFixed(1)} km · Directions</Text>
+            </Pressable>
+          ))}
           {!places.length && <Text style={shared.muted}>No nearby {kind === 'fire' ? 'fire stations' : `${kind} services`} found in the map data.</Text>}
         </View>)}
       </View>
@@ -298,7 +318,8 @@ export default function IncidentScreen({ route: nav, role = 'student', navigatio
           {incident.contactSmsMode === 'none' && <Text style={shared.muted}>No emergency contacts are saved. Add contacts in Contacts.</Text>}
           {incident.contactSmsMode === 'not_configured' && <Text style={shared.muted}>No Android phone is connected for SIM SMS. Install the Android app, sign in, and enable automatic SMS in Contacts.</Text>}
           {incident.contactSmsMode === 'failed' && <Text style={shared.error}>The Android phone could not submit the SMS. Contact your emergency contacts directly.</Text>}
-          {(!incident.contactSmsMode || incident.contactSmsMode === 'pending') && <Pressable style={shared.buttonOutline} onPress={retryContactNotification} disabled={contactRetryBusy} accessibilityRole="button">
+          {incident.contactSmsMode === 'unknown' && <Text style={shared.error}>The phone’s previous SMS attempt was interrupted, so submission is unknown. Check with your contacts before retrying to avoid duplicate messages.</Text>}
+          {(!incident.contactSmsMode || ['pending', 'queued', 'failed', 'not_configured'].includes(incident.contactSmsMode)) && <Pressable style={shared.buttonOutline} onPress={retryContactNotification} disabled={contactRetryBusy} accessibilityRole="button">
             <Text style={shared.buttonOutlineText}>{contactRetryBusy ? 'Retrying contact notification…' : 'Retry contact notification'}</Text>
           </Pressable>}
           {!!contactRetryMessage && <Text style={shared.muted}>{contactRetryMessage}</Text>}

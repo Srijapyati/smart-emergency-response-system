@@ -52,6 +52,9 @@ export const shared = StyleSheet.create({
   text: { fontSize: 16, color: colors.text },
   muted: { fontSize: 14, color: colors.muted },
   error: { fontSize: 14, color: colors.redDark, fontWeight: '600' },
+  inputLabel: { fontSize: 14, color: colors.text, fontWeight: '600' },
+  linkButton: { minHeight: 40, alignItems: 'flex-start', justifyContent: 'center' },
+  linkButtonText: { color: colors.blue, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   button: {
     minHeight: 48,

@@ -312,10 +312,11 @@ def send_expo_data_push(tokens, data):
         return False
 
 
-def queue_sim_sms(db, owner_id, incident_id):
+def queue_sim_sms(db, owner_id, incident_id, attempt_id=None):
+    attempt_id = attempt_id or secrets.token_urlsafe(12)
     contacts = list(db.collection("contacts").where("userId", "==", owner_id).stream())[:3] if owner_id else []
     if not contacts:
-        return {"mode": "none", "count": 0, "error": ""}
+        return {"mode": "none", "count": 0, "error": "", "attemptId": attempt_id}
     profile = db.collection("users").document(owner_id).get() if owner_id else None
     push_token = profile.to_dict().get("pushToken") if profile and profile.exists else None
     if not isinstance(push_token, str) or not push_token.startswith(("ExponentPushToken[", "ExpoPushToken[")):
@@ -323,10 +324,11 @@ def queue_sim_sms(db, owner_id, incident_id):
             "mode": "not_configured",
             "count": 0,
             "error": "Install and sign in to the Android app, then enable SIM SMS in Contacts.",
+            "attemptId": attempt_id,
         }
-    if not send_expo_data_push([push_token], {"task": "SIM_SMS_DISPATCH", "incidentId": incident_id}):
-        return {"mode": "failed", "count": 0, "error": "Could not queue the Android phone task."}
-    return {"mode": "queued", "count": 0, "error": ""}
+    if not send_expo_data_push([push_token], {"task": "SIM_SMS_DISPATCH", "incidentId": incident_id, "attemptId": attempt_id}):
+        return {"mode": "failed", "count": 0, "error": "Could not queue the Android phone task.", "attemptId": attempt_id}
+    return {"mode": "queued", "count": 0, "error": "", "attemptId": attempt_id}
 
 
 def send_expo_push(tokens, title, body, data=None, silent=False):
@@ -777,14 +779,23 @@ def process_expired_safe_walks(db):
         )
         incident_data = require_incident(ref)
         if not walk.get("expiryNotifiedAt"):
-            mode = "none"
-            sms_result = queue_sim_sms(db, owner_id, incident_id)
+            attempt_id = secrets.token_urlsafe(12)
             ref.update({
-                "contactSmsMode": sms_result["mode"],
-                "contactSmsCount": sms_result["count"],
+                "contactSmsMode": "queued",
+                "contactSmsCount": 0,
                 "contactSmsAt": now,
-                "contactSmsError": sms_result["error"],
+                "contactSmsAttemptId": attempt_id,
+                "contactSmsError": "",
             })
+            sms_result = queue_sim_sms(db, owner_id, incident_id, attempt_id)
+            if sms_result["mode"] != "queued":
+                ref.update({
+                    "contactSmsMode": sms_result["mode"],
+                    "contactSmsCount": sms_result["count"],
+                    "contactSmsAt": now,
+                    "contactSmsAttemptId": sms_result["attemptId"],
+                    "contactSmsError": sms_result["error"],
+                })
             db.collection("safeWalks").document(walk_id).update({"expiryNotifiedAt": now})
             notify_user(db, owner_id, "Safe journey check-in missed", "Responders have been alerted because your check-in timer expired.", {"incidentId": incident_id})
             notify_admins(db, incident_id)
@@ -1084,21 +1095,41 @@ def notify_contacts(incident_id):
     owner_id = incident_owner_id(g.db, incident_id, incident)
     if not is_operator_or_admin(profile) and owner_id != g.identity["uid"]:
         abort(403, "Only the incident owner or an admin can notify contacts.")
-    if incident.get("contactSmsAt"):
+    contacts = list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3] if owner_id else []
+    mode = incident.get("contactSmsMode")
+    if mode in {"submitted", "partial", "unknown"} or (mode == "none" and not contacts):
         return jsonify({
-            "mode": incident.get("contactSmsMode", "pending"),
+            "mode": mode,
             "sentCount": incident.get("contactSmsCount", 0),
             "alreadyProcessed": True,
         })
+    if mode == "queued" and age_seconds(incident.get("contactSmsAt")) is not None and age_seconds(incident.get("contactSmsAt")) < 45:
+        return jsonify({
+            "mode": "queued",
+            "sentCount": incident.get("contactSmsCount", 0),
+            "alreadyProcessed": True,
+            "error": "The Android task was queued recently. Keep the phone online and wait before retrying.",
+        })
 
-    sms_result = queue_sim_sms(g.db, owner_id, incident_id)
+    attempt_id = incident.get("contactSmsAttemptId") if mode == "queued" else None
+    attempt_id = attempt_id or secrets.token_urlsafe(12)
     ref.update({
-        "contactSmsMode": sms_result["mode"],
-        "contactSmsCount": sms_result["count"],
+        "contactSmsMode": "queued",
+        "contactSmsCount": 0 if mode != "queued" else incident.get("contactSmsCount", 0),
         "contactSmsAt": now_utc(),
-        "contactSmsError": sms_result["error"],
+        "contactSmsAttemptId": attempt_id,
+        "contactSmsError": "",
     })
-    contact_count = len(list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3]) if owner_id else 0
+    sms_result = queue_sim_sms(g.db, owner_id, incident_id, attempt_id)
+    if sms_result["mode"] != "queued":
+        ref.update({
+            "contactSmsMode": sms_result["mode"],
+            "contactSmsCount": sms_result["count"],
+            "contactSmsAt": now_utc(),
+            "contactSmsAttemptId": sms_result["attemptId"],
+            "contactSmsError": sms_result["error"],
+        })
+    contact_count = len(contacts)
     return jsonify({
         "mode": sms_result["mode"],
         "sentCount": sms_result["count"],
@@ -1163,8 +1194,22 @@ def incident_sms_result(incident_id):
     total_count = len(list(g.db.collection("contacts").where("userId", "==", owner_id).stream())[:3]) if owner_id else 0
     if submitted_count > total_count:
         return jsonify({"error": "Submitted count exceeds the saved contact count."}), 400
-    mode = "submitted" if total_count > 0 and submitted_count == total_count else "partial" if submitted_count > 0 else "failed"
-    error_message = "" if mode == "submitted" else "One or more messages could not be submitted by the Android phone."
+    attempt_id = body.get("attemptId") if isinstance(body, dict) else None
+    if attempt_id is not None and not isinstance(attempt_id, str):
+        return jsonify({"error": "Invalid SMS attempt ID."}), 400
+    if attempt_id and incident.get("contactSmsAttemptId") and attempt_id != incident.get("contactSmsAttemptId"):
+        abort(409, "This SMS attempt has expired. Refresh the incident before retrying.")
+    delivery_unknown = body.get("deliveryUnknown", False) if isinstance(body, dict) else False
+    if not isinstance(delivery_unknown, bool):
+        return jsonify({"error": "Invalid SMS delivery status."}), 400
+    if delivery_unknown:
+        if submitted_count != 0:
+            return jsonify({"error": "An unknown delivery attempt cannot include a submitted count."}), 400
+        mode = "unknown"
+        error_message = str(body.get("error") or "The Android SMS attempt was interrupted; submission could not be confirmed.")[:300]
+    else:
+        mode = "submitted" if total_count > 0 and submitted_count == total_count else "partial" if submitted_count > 0 else "failed"
+        error_message = "" if mode == "submitted" else str(body.get("error") or "One or more messages could not be submitted by the Android phone.")[:300]
     ref.update({
         "contactSmsMode": mode,
         "contactSmsCount": submitted_count,
@@ -1315,6 +1360,7 @@ def update_incident_status(incident_id):
     }
     _, firestore, _ = firebase_services()
     transaction = g.db.transaction()
+    public_tracking_ref = g.db.collection("publicTracking").document(incident_id)
 
     @firestore.transactional
     def update_in_transaction(txn):
@@ -1348,10 +1394,21 @@ def update_incident_status(incident_id):
             update["escalationLevel"] = int(incident.get("escalationLevel") or 0) + 1
         txn.update(ref, update)
         incident.update(update)
+        tracking_data = {
+            "status": status,
+            "generalArea": incident.get("generalArea"),
+            "nearestLandmark": incident.get("nearestLandmark"),
+            "landmarkDistanceM": incident.get("landmarkDistanceM"),
+            "updatedAt": now,
+            "frozen": status in {"RESOLVED", "CANCELLED"},
+        }
+        location = incident.get("userLocation") or incident.get("location")
+        if valid_location(location):
+            tracking_data["userLocation"] = {"lat": float(location["lat"]), "lng": float(location["lng"])}
+        txn.set(public_tracking_ref, tracking_data, merge=True)
         return incident
 
     incident = update_in_transaction(transaction)
-    sync_public_tracking(g.db, incident_id, incident)
     assigned_responder = incident.get("assignedResponderId") or incident.get("assignedGuardId")
     if status != "CANCELLED" or assigned_responder:
         notify_user(g.db, incident_owner_id(g.db, incident_id, incident), f"Incident {status.lower().replace('_', ' ')}", f"Your incident is now {status.replace('_', ' ').lower()}.", {"incidentId": incident_id}, silent=bool(incident.get("silent")))

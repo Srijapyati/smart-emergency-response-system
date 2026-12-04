@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   deleteUser,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -69,6 +70,14 @@ export async function signIn(email, password) {
   if (!normalizedEmail || !password) throw new Error('Enter your email and password.');
   const credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
   return credential.user;
+}
+
+export async function resetPassword(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error('Enter your account email address first.');
+  }
+  await sendPasswordResetEmail(auth, normalizedEmail);
 }
 
 export function signOut() {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { subscribeMyIncidents } from '../../services/incidents';
 import { colors, priorityColors, shared, statusColors } from '../../theme';
@@ -8,18 +9,28 @@ export default function MyIncidentsScreen({ navigation }) {
   const [incidents, setIncidents] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(
-    () =>
-      subscribeMyIncidents(
-        auth.currentUser.uid,
-        setIncidents,
-        (e) => {
-          setIncidents([]);
-          setError(`Could not load your incidents: ${e.message}`);
-        }
-      ),
-    []
-  );
+  useEffect(() => {
+    let stopIncidents;
+    const stopAuth = onAuthStateChanged(auth, (user) => {
+      stopIncidents?.();
+      stopIncidents = undefined;
+      if (!user) {
+        setIncidents([]);
+        setError('Sign in to view your incidents.');
+        return;
+      }
+      setIncidents(null);
+      setError('');
+      stopIncidents = subscribeMyIncidents(user.uid, setIncidents, (e) => {
+        setIncidents([]);
+        setError(`Could not load your incidents: ${e.message}`);
+      });
+    });
+    return () => {
+      stopAuth();
+      stopIncidents?.();
+    };
+  }, []);
 
   return (
     <ScrollView style={shared.screen} contentContainerStyle={shared.content}>
@@ -38,8 +49,8 @@ export default function MyIncidentsScreen({ navigation }) {
           accessibilityRole="button"
           accessibilityLabel={`Open ${incident.type} incident ${incident.id}`}
         >
-          <Text style={shared.muted}>{incident.id} · {new Date(incident.createdMs).toLocaleString()}</Text>
-          <Text style={shared.heading}>{incident.type} · {incident.priority}</Text>
+          <Text style={shared.muted}>{incident.id} · {Number.isFinite(incident.createdMs) ? new Date(incident.createdMs).toLocaleString() : 'Date unavailable'}</Text>
+          <Text style={shared.heading}>{incident.type || incident.category || 'Emergency'} · {incident.priority || 'Unspecified priority'}</Text>
           <Text style={{ color: statusColors[incident.status] || colors.muted }}>{incident.status}</Text>
           <Text style={shared.muted}>
             {incident.nearestLandmark
